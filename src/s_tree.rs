@@ -5,7 +5,7 @@ use std::{fmt::Debug, iter::zip, simd::Simd};
 use itertools::Itertools;
 
 use crate::node::{BTreeNode, MAX};
-use crate::{prefetch_index, prefetch_ptr, vec_on_hugepages, SearchIndex};
+use crate::{SearchIndex, prefetch_index, prefetch_ptr, vec_on_hugepages};
 
 /// N total elements in a node.
 /// B branching factor.
@@ -408,10 +408,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
         let hh = self.offsets.len() / 2;
 
         let (mut chunks, rem) = qs.as_chunks::<P>();
-        assert!(
-            rem.is_empty(),
-            "Interleave does not process trailing bits"
-        );
+        assert!(rem.is_empty(), "Interleave does not process trailing bits");
         let mut out = Vec::with_capacity(qs.len());
 
         let c1 = chunks[0];
@@ -571,10 +568,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
         // 3. last half of last P queries.
 
         let (mut chunks, rem) = qs.as_chunks::<P>();
-        assert!(
-            rem.is_empty(),
-            "Interleave does not process trailing bits"
-        );
+        assert!(rem.is_empty(), "Interleave does not process trailing bits");
         let mut out = Vec::with_capacity(qs.len());
 
         let c1 = chunks[0];
@@ -724,10 +718,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
         let zeros = [0; P];
         let buf = repeat(&zeros).take(L);
         let (chunks, rem) = qs.as_chunks::<P>();
-        assert!(
-            rem.is_empty(),
-            "Interleave does not process trailing bits"
-        );
+        assert!(rem.is_empty(), "Interleave does not process trailing bits");
         let chunks = chunks.into_iter().chain(buf);
 
         let mut out = Vec::with_capacity(qs.len());
@@ -841,7 +832,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{binary_search::SortedVec, SearchIndex};
+    use crate::{SearchIndex, binary_search::SortedVec};
 
     #[test]
     fn test_b_tree_k_2() {

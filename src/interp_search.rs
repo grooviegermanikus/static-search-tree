@@ -1,11 +1,11 @@
 use itertools::Itertools;
 
 use crate::binary_search::SortedVec;
+use std::simd::SimdCast;
 use std::simd::num::SimdUint;
 use std::simd::prelude::SimdFloat;
 use std::simd::prelude::SimdInt;
-use std::simd::SimdCast;
-use std::simd::{cmp::SimdOrd, LaneCount, Simd, SupportedLaneCount};
+use std::simd::{LaneCount, Simd, SupportedLaneCount, cmp::SimdOrd};
 
 #[inline(always)]
 fn elementwise_division<const N: usize>(num: Simd<u32, N>, den: Simd<u32, N>) -> Simd<u32, N>
@@ -254,7 +254,7 @@ impl SortedVec {
 
 #[cfg(test)]
 mod tests {
-    use crate::{binary_search::SortedVec, SearchIndex};
+    use crate::{SearchIndex, binary_search::SortedVec};
 
     #[test]
     fn interppolation_vs_binsearch() {

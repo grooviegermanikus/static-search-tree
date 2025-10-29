@@ -86,7 +86,9 @@ impl<const P: usize, I, F: for<'a> Fn(&'a I, &[u32; P]) -> [u32; P] + Sync> Sear
             it.1.is_empty(),
             "For now, batched queries cannot handle leftovers"
         );
-        it.0.into_iter().flat_map(|qb| (self.0)(index, qb)).collect()
+        it.0.into_iter()
+            .flat_map(|qb| (self.0)(index, qb))
+            .collect()
     }
 }
 

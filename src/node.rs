@@ -1,6 +1,6 @@
 use std::arch::x86_64::{_mm256_movemask_epi8, _mm256_packs_epi32};
 use std::mem::transmute;
-use std::simd::{prelude::*, LaneCount, SupportedLaneCount};
+use std::simd::{LaneCount, SupportedLaneCount, prelude::*};
 
 pub(super) const MAX: u32 = i32::MAX as u32;
 

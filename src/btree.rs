@@ -1,6 +1,6 @@
 use crate::{
-    node::{BTreeNode, MAX},
     SearchIndex,
+    node::{BTreeNode, MAX},
 };
 use std::fmt::Debug;
 
@@ -133,7 +133,7 @@ impl<const B: usize, const N: usize> BTree<B, N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{binary_search::SortedVec, SearchIndex};
+    use crate::{SearchIndex, binary_search::SortedVec};
 
     #[test]
     fn test_b_tree_k_2() {

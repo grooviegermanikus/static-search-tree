@@ -1,4 +1,4 @@
-use crate::{prefetch_index, vec_on_hugepages, SearchIndex};
+use crate::{SearchIndex, prefetch_index, vec_on_hugepages};
 use cmov::Cmov;
 
 fn search_result_to_index(idx: usize) -> usize {
@@ -182,7 +182,7 @@ impl Eytzinger {
 #[cfg(test)]
 mod tests {
 
-    use crate::{binary_search::SortedVec, SearchIndex};
+    use crate::{SearchIndex, binary_search::SortedVec};
 
     use super::*;
 

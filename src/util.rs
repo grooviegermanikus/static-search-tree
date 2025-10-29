@@ -5,7 +5,7 @@ use log::info;
 use rand::Rng;
 use rdst::RadixSort;
 
-use crate::{node::MAX, SearchScheme};
+use crate::{SearchScheme, node::MAX};
 
 pub type Seq = [u8];
 pub type Sequence = Vec<u8>;

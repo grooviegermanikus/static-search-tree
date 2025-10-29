@@ -2,7 +2,7 @@ use clap::Parser;
 use itertools::Itertools;
 use rdst::RadixSort;
 use static_search_tree::{
-    batched,
+    SearchIndex, SearchScheme, batched,
     binary_search::SortedVec,
     eytzinger::Eytzinger,
     full,
@@ -13,7 +13,6 @@ use static_search_tree::{
     },
     s_tree::{STree15, STree16},
     util::{gen_positive_queries, gen_queries, gen_vals},
-    SearchIndex, SearchScheme,
 };
 use std::{
     hint::black_box,

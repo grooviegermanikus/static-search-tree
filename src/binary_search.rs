@@ -3,7 +3,7 @@ use cmov::Cmov;
 use std::hint::select_unpredictable;
 use std::simd::Simd;
 
-use crate::{prefetch_index, vec_on_hugepages, SearchIndex};
+use crate::{SearchIndex, prefetch_index, vec_on_hugepages};
 
 pub struct SortedVec {
     pub(super) vals: Vec<u32>,

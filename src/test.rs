@@ -2,6 +2,7 @@
 
 use itertools::Itertools;
 
+use crate::SearchIndex;
 use crate::binary_search::SortedVec;
 use crate::btree::{BTree, BTree16};
 use crate::eytzinger::Eytzinger;
@@ -11,8 +12,7 @@ use crate::partitioned_s_tree::{
     PartitionedSTree16O,
 };
 use crate::s_tree::{STree, STree15, STree16};
-use crate::SearchIndex;
-use crate::{batched, full, util::*, SearchScheme};
+use crate::{SearchScheme, batched, full, util::*};
 use std::any::type_name;
 use std::iter::zip;
 

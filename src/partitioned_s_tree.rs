@@ -7,7 +7,7 @@ use std::{fmt::Debug, simd::Simd};
 
 use crate::node::{BTreeNode, MAX};
 use crate::s_tree::TreeBase;
-use crate::{prefetch_ptr, vec_on_hugepages, SearchIndex};
+use crate::{SearchIndex, prefetch_ptr, vec_on_hugepages};
 
 /// N total elements in a node.
 /// B branching factor.
@@ -621,7 +621,13 @@ impl<const B: usize, const N: usize, Tp: Marker + NotCompact> PartitionedSTree<B
         eprintln!(
             "PartitionedSTree {}: n={} b={} shift={} parts={} height={} layer_sizes={:?} offsets={:?} compact=false max_bucket={max_bucket}",
             type_name::<Tp>(),
-            n, b, shift, parts, height, layer_sizes, offsets
+            n,
+            b,
+            shift,
+            parts,
+            height,
+            layer_sizes,
+            offsets
         );
         eprintln!("overlap {:?}", overlap);
         eprintln!("subtree_size {}", subtree_size);
@@ -924,10 +930,7 @@ impl<const B: usize, const N: usize> PartitionedSTree<B, N, Map> {
         let zeros = [0; P];
         let buf = repeat(&zeros).take(L);
         let (chunks, rem) = qs.as_chunks::<P>();
-        assert!(
-            rem.is_empty(),
-            "Interleave does not process trailing bits"
-        );
+        assert!(rem.is_empty(), "Interleave does not process trailing bits");
         let chunks = chunks.into_iter().chain(buf);
 
         let mut out = Vec::with_capacity(qs.len());
