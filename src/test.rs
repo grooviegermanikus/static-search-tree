@@ -171,7 +171,7 @@ fn test_search() {
         }
 
         fn map_idx<I>(
-            schemes: &Vec<&(dyn SearchScheme<I>)>,
+            schemes: &Vec<&dyn SearchScheme<I>>,
             index: &I,
             qs: &[u32],
             results: &mut Vec<u32>,

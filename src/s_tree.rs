@@ -407,7 +407,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
 
         let hh = self.offsets.len() / 2;
 
-        let (mut chunks, rem) = qs.as_chunks::<P>();
+        let (chunks, rem) = qs.as_chunks::<P>();
         assert!(rem.is_empty(), "Interleave does not process trailing bits");
         let mut out = Vec::with_capacity(qs.len());
 
@@ -567,7 +567,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
         // 2. do 2nd half of first P queries, and first half of next; repeat
         // 3. last half of last P queries.
 
-        let (mut chunks, rem) = qs.as_chunks::<P>();
+        let (chunks, rem) = qs.as_chunks::<P>();
         assert!(rem.is_empty(), "Interleave does not process trailing bits");
         let mut out = Vec::with_capacity(qs.len());
 

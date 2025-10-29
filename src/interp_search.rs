@@ -1,69 +1,7 @@
 use itertools::Itertools;
 
 use crate::binary_search::SortedVec;
-use std::simd::SimdCast;
-use std::simd::num::SimdUint;
-use std::simd::prelude::SimdFloat;
-use std::simd::prelude::SimdInt;
-use std::simd::{LaneCount, Simd, SupportedLaneCount, cmp::SimdOrd};
-
-#[inline(always)]
-fn elementwise_division<const N: usize>(num: Simd<u32, N>, den: Simd<u32, N>) -> Simd<u32, N>
-where
-    LaneCount<N>: SupportedLaneCount,
-{
-    let mut result: [u32; N] = [0; N];
-    let num_ary = num.as_array();
-    let den_ary = den.as_array();
-    for i in 0..N {
-        result[i] = num_ary[i] / den_ary[i];
-    }
-    Simd::<u32, N>::from_array(result)
-}
-
-#[inline(always)]
-fn fp_based_division<const N: usize>(num: Simd<u32, N>, den: Simd<u32, N>) -> Simd<u32, N>
-where
-    LaneCount<N>: SupportedLaneCount,
-{
-    let num_ary: Simd<f64, N> = num.cast::<f64>();
-    let den_ary: Simd<f64, N> = num.cast::<f64>();
-    let res = num_ary / den_ary;
-    res.cast::<u32>()
-}
-#[inline(always)]
-fn interpolate<const N: usize>(
-    ls: &[u32],
-    rs: &[u32],
-    l_vals: &[u32],
-    r_vals: &[u32],
-    qs: &[u32],
-    i: usize,
-) -> [u32; N]
-where
-    LaneCount<N>: SupportedLaneCount,
-{
-    let l_vec = Simd::<u32, N>::from_slice(&ls[i * N..(i + 1) * N]);
-    let r_vec = Simd::<u32, N>::from_slice(&rs[i * N..(i + 1) * N]);
-    let q_vec = Simd::<u32, N>::from_slice(&qs[i * N..(i + 1) * N]);
-    let l_vals_vec = Simd::<u32, N>::from_slice(&l_vals[i * N..(i + 1) * N]);
-    let r_vals_vec = Simd::<u32, N>::from_slice(&r_vals[i * N..(i + 1) * N]);
-    let ones = Simd::<u32, N>::splat(1);
-    let twos = Simd::<u32, N>::splat(2);
-    // print l_vec, r_vec, q_vec, r_vals_vec, l_vals_vec
-    // FIXME: this will overflow
-    // HOT: division
-
-    let mut m = l_vec
-        + (r_vec - l_vec)
-            * fp_based_division(q_vec - l_vals_vec + ones, r_vals_vec - l_vals_vec + twos);
-    let low = l_vec + (r_vec - l_vec) / Simd::<u32, N>::splat(16);
-    let high = l_vec + Simd::<u32, N>::splat(15) * (r_vec - l_vec) / Simd::<u32, N>::splat(16);
-    // equivalent to clamp
-    m = m.simd_min(high);
-    m = m.simd_max(low);
-    m.to_array()
-}
+use std::simd::{Simd, cmp::SimdOrd};
 
 impl SortedVec {
     /// Return the value of the first value >= query.
@@ -132,7 +70,6 @@ impl SortedVec {
         let ones = Simd::<isize, LANE_COUNT>::splat(1);
         let twos = Simd::<isize, LANE_COUNT>::splat(2);
         // println!("Iteration! {:?} {:?}", ls, rs);
-        done = 0;
         // this is subject to change, maybe we want completely size-agnostic simd
         let simd_iters = P / LANE_COUNT;
 

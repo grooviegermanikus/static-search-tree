@@ -7,12 +7,7 @@ use static_search_tree::{
     binary_search::SortedVec,
     eytzinger::Eytzinger,
     full,
-    node::BTreeNode,
-    partitioned_s_tree::{
-        PartitionedSTree16, PartitionedSTree16C, PartitionedSTree16L, PartitionedSTree16M,
-        PartitionedSTree16O,
-    },
-    s_tree::{STree15, STree16},
+    s_tree::STree16,
     util::{gen_positive_queries, gen_queries, gen_vals},
 };
 use std::{
@@ -119,8 +114,6 @@ fn main() {
                 );
                 continue;
             }
-
-            let bs = (4..=20).step_by(4).collect_vec();
 
             // BINARY SEARCH
             // Naive binsearch, Standard binary search, branchless, branchless w/prefetching
@@ -283,7 +276,7 @@ fn main() {
             candidate_filename.push_str("-range");
         }
 
-        let filename = save_results(&results, candidate_filename.as_str());
+        let _ = save_results(&results, candidate_filename.as_str());
         eprintln!("Saved results after run {}", run + 1);
     }
 }
@@ -342,30 +335,12 @@ fn run_exps<I: SearchIndex>(
     index: &I,
     qs: &Vec<u32>,
     run: usize,
-    exps: &[&(dyn SearchScheme<I>)],
+    exps: &[&dyn SearchScheme<I>],
     name: &str,
 ) {
     for &exp in exps {
         results.push(Result::new(name, size, index, qs, exp, run, 1));
         results.push(Result::new(name, size, index, qs, exp, run, 8));
-    }
-}
-
-fn try_run_exps<I: SearchIndex>(
-    results: &mut Vec<Result>,
-    size: usize,
-    index: &Option<I>,
-    qs: &Vec<u32>,
-    run: usize,
-    exps: &[&(dyn SearchScheme<I>)],
-    name: &str,
-) {
-    if let Some(index) = index {
-        run_exps(results, size, index, qs, run, exps, name);
-    } else {
-        for &exp in exps {
-            results.push(Result::skip(name, size, qs, exp, run, 1));
-        }
     }
 }
 

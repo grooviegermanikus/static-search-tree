@@ -4,14 +4,8 @@ use rdst::RadixSort;
 use static_search_tree::{
     SearchIndex, SearchScheme, batched,
     binary_search::SortedVec,
-    eytzinger::Eytzinger,
     full,
-    node::BTreeNode,
-    partitioned_s_tree::{
-        PartitionedSTree16, PartitionedSTree16C, PartitionedSTree16L, PartitionedSTree16M,
-        PartitionedSTree16O,
-    },
-    s_tree::{STree15, STree16},
+    s_tree::STree16,
     util::{gen_positive_queries, gen_queries, gen_vals},
 };
 use std::{
@@ -106,8 +100,6 @@ fn main() {
                 );
                 continue;
             }
-
-            let bs = (4..=20).step_by(4).collect_vec();
 
             // SECTION 1.3: Binary search & Eytzinger
             run_exps(
@@ -489,29 +481,12 @@ fn run_exps<I: SearchIndex>(
     index: &I,
     qs: &Vec<u32>,
     run: usize,
-    exps: &[&(dyn SearchScheme<I>)],
+    exps: &[&dyn SearchScheme<I>],
     name: &str,
 ) {
     for &exp in exps {
         results.push(Result::new(name, size, index, qs, exp, run, 1));
         results.push(Result::new(name, size, index, qs, exp, run, 6));
-    }
-}
-fn try_run_exps<I: SearchIndex>(
-    results: &mut Vec<Result>,
-    size: usize,
-    index: &Option<I>,
-    qs: &Vec<u32>,
-    run: usize,
-    exps: &[&(dyn SearchScheme<I>)],
-    name: &str,
-) {
-    if let Some(index) = index {
-        run_exps(results, size, index, qs, run, exps, name);
-    } else {
-        for &exp in exps {
-            results.push(Result::skip(name, size, qs, exp, run, 1));
-        }
     }
 }
 

@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 use cmov::Cmov;
 use std::hint::select_unpredictable;
-use std::simd::Simd;
 
 use crate::{SearchIndex, prefetch_index, vec_on_hugepages};
 
