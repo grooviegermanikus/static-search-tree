@@ -1,5 +1,4 @@
 #![feature(
-    array_chunks,
     iter_array_chunks,
     portable_simd,
     array_windows,
@@ -83,12 +82,12 @@ impl<const P: usize, I, F: for<'a> Fn(&'a I, &[u32; P]) -> [u32; P] + Sync> Sear
     for Batched<P, I, F>
 {
     fn query(&self, index: &I, qs: &[u32]) -> Vec<u32> {
-        let it = qs.array_chunks();
+        let it = qs.as_chunks();
         assert!(
-            it.remainder().is_empty(),
+            it.1.is_empty(),
             "For now, batched queries cannot handle leftovers"
         );
-        it.flat_map(|qb| (self.0)(index, qb)).collect()
+        it.0.into_iter().flat_map(|qb| (self.0)(index, qb)).collect()
     }
 }
 

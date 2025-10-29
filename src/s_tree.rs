@@ -85,7 +85,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
         }
 
         for &v in vals {
-            assert!(v <= MAX);
+            assert!(v <= MAX, "{v} is not <= {MAX}");
         }
 
         let n = vals.len();
@@ -407,14 +407,14 @@ impl<const B: usize, const N: usize> STree<B, N> {
 
         let hh = self.offsets.len() / 2;
 
-        let mut chunks = qs.array_chunks::<P>();
+        let (mut chunks, rem) = qs.as_chunks::<P>();
         assert!(
-            chunks.remainder().is_empty(),
+            rem.is_empty(),
             "Interleave does not process trailing bits"
         );
         let mut out = Vec::with_capacity(qs.len());
 
-        let c1 = chunks.next().unwrap();
+        let c1 = chunks[0];
         let mut q_simd1 = [Simd::<u32, 8>::splat(0); P];
         let mut q_simd2 = c1.map(|q| Simd::<u32, 8>::splat(q));
 
@@ -435,7 +435,7 @@ impl<const B: usize, const N: usize> STree<B, N> {
         assert!(qs.len() % (2 * P) == 0);
 
         // 2
-        for [c1, c2] in chunks.array_chunks() {
+        for [c1, c2] in chunks.as_chunks().0 {
             // swap
             // (q_simd1, q_simd2) = (q_simd2, q_simd1);
             // (k1, k2) = (k2, k1);
@@ -570,14 +570,14 @@ impl<const B: usize, const N: usize> STree<B, N> {
         // 2. do 2nd half of first P queries, and first half of next; repeat
         // 3. last half of last P queries.
 
-        let mut chunks = qs.array_chunks::<P>();
+        let (mut chunks, rem) = qs.as_chunks::<P>();
         assert!(
-            chunks.remainder().is_empty(),
+            rem.is_empty(),
             "Interleave does not process trailing bits"
         );
         let mut out = Vec::with_capacity(qs.len());
 
-        let c1 = chunks.next().unwrap();
+        let c1 = chunks[0];
         let mut q_simd1 = &mut [Simd::<u32, 8>::splat(0); P];
         let mut q_simd2 = &mut [Simd::<u32, 8>::splat(0); P];
         *q_simd1 = c1.map(|q| Simd::<u32, 8>::splat(q));
@@ -723,12 +723,12 @@ impl<const B: usize, const N: usize> STree<B, N> {
 
         let zeros = [0; P];
         let buf = repeat(&zeros).take(L);
-        let chunks = qs.array_chunks::<P>();
+        let (chunks, rem) = qs.as_chunks::<P>();
         assert!(
-            chunks.remainder().is_empty(),
+            rem.is_empty(),
             "Interleave does not process trailing bits"
         );
-        let chunks = chunks.chain(buf);
+        let chunks = chunks.into_iter().chain(buf);
 
         let mut out = Vec::with_capacity(qs.len());
 

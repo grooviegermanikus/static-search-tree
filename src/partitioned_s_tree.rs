@@ -923,12 +923,12 @@ impl<const B: usize, const N: usize> PartitionedSTree<B, N, Map> {
 
         let zeros = [0; P];
         let buf = repeat(&zeros).take(L);
-        let chunks = qs.array_chunks::<P>();
+        let (chunks, rem) = qs.as_chunks::<P>();
         assert!(
-            chunks.remainder().is_empty(),
+            rem.is_empty(),
             "Interleave does not process trailing bits"
         );
-        let chunks = chunks.chain(buf);
+        let chunks = chunks.into_iter().chain(buf);
 
         let mut out = Vec::with_capacity(qs.len());
 

@@ -4,3 +4,5 @@
 human-genome.fa
 .ipynb_checkpoints
 /.env/
+/plots
+/results
