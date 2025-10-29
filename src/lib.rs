@@ -2,8 +2,7 @@
     iter_array_chunks,
     portable_simd,
     array_windows,
-    type_changing_struct_update,
-    core_intrinsics
+    type_changing_struct_update
 )]
 
 pub mod binary_search;

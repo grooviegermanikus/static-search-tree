@@ -1,6 +1,5 @@
 use crate::{prefetch_index, vec_on_hugepages, SearchIndex};
 use cmov::Cmov;
-use std::intrinsics::select_unpredictable;
 
 fn search_result_to_index(idx: usize) -> usize {
     idx >> (idx.trailing_ones() + 1)
