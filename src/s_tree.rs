@@ -327,6 +327,34 @@ impl<const B: usize, const N: usize> STree<B, N> {
         })
     }
 
+    /// Like `batch_final`, but returns the position of the answer in the sorted input.
+    /// With duplicates this is the first occurrence.
+    pub fn batch_rank<const P: usize>(&self, qb: &[u32; P]) -> [usize; P] {
+        let mut k = [0; P];
+        let q_simd = qb.map(|q| Simd::<u32, 8>::splat(q));
+
+        let offsets = self
+            .offsets
+            .iter()
+            .map(|o| unsafe { self.tree.as_ptr().add(*o) })
+            .collect_vec();
+
+        for [o, o2] in offsets.array_windows() {
+            for i in 0..P {
+                let jump_to = unsafe { *o.byte_add(k[i]) }.find_splat64(q_simd[i]);
+                k[i] = k[i] * (B + 1) + jump_to;
+                prefetch_ptr(unsafe { o2.byte_add(k[i]) });
+            }
+        }
+
+        let o = offsets.last().unwrap();
+        from_fn(|i| {
+            let idx = unsafe { *o.byte_add(k[i]) }.find_splat(q_simd[i]);
+            // A count past the B real keys means the first key of the next node.
+            k[i] / 64 * B + idx.min(B)
+        })
+    }
+
     pub fn batch_skip_prefetch<const P: usize, const SKIP: usize>(
         &self,
         qb: &[u32; P],
