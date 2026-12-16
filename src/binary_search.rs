@@ -87,7 +87,7 @@ impl SortedVec {
         let mut len: u64 = self.vals.len() as u64;
         while len > 1 {
             let half = len / 2;
-            prefetch_index(&self.vals, (base + half / 2 - 1) as usize);
+            prefetch_index(&self.vals, (base + half / 2).wrapping_sub(1) as usize);
             prefetch_index(&self.vals, (base + half + half / 2 - 1) as usize);
             let cmp = self.get((base + half - 1) as usize) < q;
             base = select_unpredictable(cmp, base + half, base);
@@ -137,7 +137,7 @@ impl SortedVec {
             for i in 0..P {
                 let cmp = self.get((bases[i] + half - 1) as usize) < qb[i];
                 bases[i] = select_unpredictable(cmp, bases[i] + half, bases[i]);
-                prefetch_index(&self.vals, (bases[i] + half / 2 - 1) as usize);
+                prefetch_index(&self.vals, (bases[i] + half / 2).wrapping_sub(1) as usize);
             }
         }
 

@@ -139,9 +139,11 @@ impl<const B: usize, const N: usize> STree<B, N> {
             }
         }
 
-        // Pad the last node in the initial layer with MAX.
-        if n / B < layer_sizes[height - 1] {
-            tree[ol + n / B].data[n % B..].fill(MAX);
+        // Pad the last used node with MAX, including data[B..] when it is full and B<N.
+        tree[ol + (n - 1) / B].data[(n - 1) % B + 1..].fill(MAX);
+        // In the full layout a first unused node exists; a full last leaf overflows into it.
+        if n % B == 0 && n / B < layer_sizes[height - 1] {
+            tree[ol + n / B].data.fill(MAX);
         }
 
         // Initialize layers; based on Algorithmica.
@@ -591,8 +593,8 @@ impl<const B: usize, const N: usize> STree<B, N> {
             }
         }
 
-        // 2
-        for c1 in chunks {
+        // 2: chunk 0 is already in flight from step 1.
+        for c1 in &chunks[1..] {
             // swap
             (q_simd1, q_simd2) = (q_simd2, q_simd1);
             (k1, k2) = (k2, k1);
@@ -830,58 +832,116 @@ impl<const B: usize, const N: usize> STree<B, N> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::{SearchIndex, binary_search::SortedVec};
+    use crate::{SearchScheme, batched, full};
 
-    #[test]
-    fn test_b_tree_k_2() {
-        let vals = vec![1, 2, 3, 4, 5, 6, 7, 8];
-        let bptree = STree::<2, 2>::new(&vals);
-        println!("{:?}", bptree);
-    }
+    type Schemes<const B: usize> = Vec<Box<dyn SearchScheme<STree<B, 16>>>>;
 
-    #[test]
-    fn test_b_tree_k_3() {
-        let vals = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-        // let correct_output = vec![4, 8, 12, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15];
-        let computed_out = STree::<3, 3>::new(&vals);
-        println!("{:?}", computed_out);
-    }
-
-    #[test]
-    fn test_bptree_search_bottom_layer() {
-        let mut vals: Vec<u32> = (1..2000).collect();
+    /// Sorted keys with duplicates, ending in the MAX sentinel.
+    fn keys(n: usize) -> Vec<u32> {
+        let mut vals: Vec<u32> = (0..n as u32 - 1).map(|i| 10 * (i / 2) + 5).collect();
         vals.push(MAX);
-        let q = 452;
-        let bptree = STree::<16, 16>::new(&vals);
-        let bptree_res = bptree.search(q);
-
-        let bin_res = SortedVec::new(&vals).binary_search(q);
-        println!("{bptree_res}, {bin_res}");
-        assert!(bptree_res == bin_res);
+        vals
     }
 
-    #[test]
-    fn test_bptree_search_top_node() {
-        let mut vals: Vec<u32> = (1..2000).collect();
-        vals.push(MAX);
-        let q = 289;
-        let bptree = STree::<16, 16>::new(&vals);
-        let bptree_res = bptree.search(q);
-
-        let bin_res = SortedVec::new(&vals).binary_search(q);
-        println!("{bptree_res}, {bin_res}");
-        assert!(bptree_res == bin_res);
+    /// 256 queries: exact hits, just below a key, and just above a key.
+    pub(crate) fn queries(vals: &[u32]) -> Vec<u32> {
+        (0..256usize)
+            .map(|j| {
+                // The first two queries target the last leaf; the rest are spread out.
+                let n = vals.len();
+                let key = vals[if j < 2 {
+                    n.saturating_sub(j + 1)
+                } else {
+                    j * 7919 % n
+                }];
+                match j % 3 {
+                    0 => key,
+                    1 => key.saturating_sub(1),
+                    _ => (key + 1).min(MAX),
+                }
+            })
+            .collect()
     }
 
+    pub(crate) fn lower_bound(vals: &[u32], qs: &[u32]) -> Vec<u32> {
+        qs.iter()
+            .map(|&q| vals[vals.partition_point(|&v| v < q)])
+            .collect()
+    }
+
+    fn schemes<const B: usize>() -> Schemes<B> {
+        vec![
+            Box::new(STree::search),
+            Box::new(batched(STree::batch::<128>)),
+            Box::new(batched(STree::batch_prefetch::<128>)),
+            Box::new(batched(STree::batch_splat::<128>)),
+            Box::new(batched(STree::batch_ptr::<128>)),
+            Box::new(batched(STree::batch_byte_ptr::<128>)),
+            Box::new(batched(STree::batch_final::<128>)),
+            Box::new(batched(STree::batch_skip_prefetch::<128, 1>)),
+            Box::new(batched(STree::batch_skip_prefetch::<128, 2>)),
+            Box::new(full(STree::batch_interleave_all_128)),
+        ]
+    }
+
+    /// Every scheme on every layout must agree with a plain lower bound.
+    fn check<const B: usize>(sizes: &[usize], schemes: &Schemes<B>) {
+        // (left_max, reverse_storage, full_array)
+        let layouts = [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+        ];
+        for &n in sizes {
+            let vals = keys(n);
+            let qs = queries(&vals);
+            let want = lower_bound(&vals, &qs);
+            for layout in layouts {
+                let tree = STree::<B, 16>::new_params(&vals, layout.0, layout.1, layout.2);
+                for scheme in schemes {
+                    let got = scheme.query(&tree, &qs);
+                    assert!(got == want, "B={B} n={n} {layout:?} {}", scheme.name());
+                }
+                if layout.2 {
+                    let got = batched(STree::batch_final_full::<128>).query(&tree, &qs);
+                    assert!(got == want, "B={B} n={n} batch_final_full");
+                }
+            }
+        }
+    }
+
+    // Heights 1 to 4, including exactly full leaf layers (16, 272).
     #[test]
-    fn test_simd_cmp() {
-        let mut vals: Vec<u32> = (1..16).collect();
-        vals.push(MAX);
-        let bptree = STree::<16, 16>::new(&vals);
-        let idx = bptree.tree[0].find(1);
-        println!("{}", idx);
-        assert_eq!(idx, 0);
+    fn stree16_matches_lower_bound() {
+        check::<16>(&[1, 16, 17, 272, 273, 5000], &schemes());
+    }
+
+    // Includes full last leaves (15, 240), where data[15] is padding.
+    #[test]
+    fn stree15_matches_lower_bound() {
+        check::<15>(&[1, 15, 16, 240, 241, 5000], &schemes());
+    }
+
+    // Kept apart: these return nothing for trees lower than X+1 layers.
+    #[test]
+    fn interleave_last_matches_lower_bound() {
+        let last: Schemes<16> = vec![
+            Box::new(full(STree::batch_interleave_last::<64, 1>)),
+            Box::new(full(STree::batch_interleave_last::<64, 2>)),
+        ];
+        check::<16>(&[273, 5000], &last);
+    }
+
+    // Layer offsets and separator keys, worked out by hand for B=2.
+    #[test]
+    fn construction_layout() {
+        let tree = STree::<2, 2>::new(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(tree.offsets, [0, 1, 3]);
+        let nodes: Vec<[u32; 2]> = tree.tree.iter().map(|node| node.data).collect();
+        let want = [[7, MAX], [3, 5], [MAX, MAX], [1, 2], [3, 4], [5, 6], [7, 8]];
+        assert_eq!(nodes, want);
     }
 }

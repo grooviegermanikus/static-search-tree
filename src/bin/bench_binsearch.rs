@@ -8,7 +8,7 @@ use static_search_tree::{
     eytzinger::Eytzinger,
     full,
     s_tree::STree16,
-    util::{gen_positive_queries, gen_queries, gen_vals},
+    util::{gen_positive_queries, gen_queries, gen_vals, read_human_genome},
 };
 use std::{
     hint::black_box,
@@ -16,7 +16,6 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use suffix_array_searching::util::read_human_genome;
 
 #[derive(Parser)]
 struct Args {

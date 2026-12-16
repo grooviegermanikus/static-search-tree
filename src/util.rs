@@ -1,4 +1,4 @@
-use std::{hint::black_box, mem::forget, sync::LazyLock, time::Instant};
+use std::{hint::black_box, io::BufRead, sync::LazyLock, time::Instant};
 
 use itertools::Itertools;
 use log::info;
@@ -41,9 +41,29 @@ pub fn gen_vals(size: usize, sort: bool) -> Vec<u32> {
     vals
 }
 
+/// Read `human-genome.fa` (plain FASTA) as 2-bit codes; anything but ACGT maps to 0.
+pub fn read_human_genome() -> Sequence {
+    let mut map = [0u8; 256];
+    for (code, c) in b"ACGT".iter().enumerate() {
+        map[*c as usize] = code as u8;
+        map[c.to_ascii_lowercase() as usize] = code as u8;
+    }
+    let file = std::fs::File::open("human-genome.fa").unwrap();
+    let mut out = vec![];
+    for line in std::io::BufReader::new(file).split(b'\n') {
+        let line = line.unwrap();
+        if !line.starts_with(b">") {
+            let line = line.strip_suffix(b"\r").unwrap_or(&line);
+            out.extend(line.iter().map(|&c| map[c as usize]));
+        }
+    }
+    out
+}
+
 /// Prefetch the given cacheline into L1 cache.
 pub fn prefetch_index<T>(s: &[T], index: usize) {
-    let ptr = unsafe { s.as_ptr().add(index) as *const u64 };
+    // Wrapping: callers prefetch past either end of the slice, which is harmless.
+    let ptr = s.as_ptr().wrapping_add(index) as *const u64;
     prefetch_ptr(ptr);
 }
 
@@ -135,20 +155,15 @@ pub(crate) fn vec_on_hugepages<T>(len: usize) -> Option<Vec<T>> {
     if size > 64 * 1024 * 1024 * 1024 {
         return None;
     }
-    let mut mem = alloc_madvise::Memory::allocate(alloc_size, false, false).unwrap();
-    let mem_mut: &mut [usize] = mem.as_mut();
-    let (pref, mem_mut, suf) = unsafe { mem_mut.align_to_mut::<T>() };
-    assert!(pref.is_empty());
-    assert!(suf.is_empty());
-
-    // eprintln!("Allocated {} bytes", size);
-    let vec = unsafe {
-        Vec::from_raw_parts(
-            mem_mut.as_mut_ptr(),
-            len,
-            alloc_size / std::mem::size_of::<T>(),
-        )
-    };
-    forget(mem);
-    Some(vec)
+    assert!(alloc_size > 0);
+    // 2MB-aligned so that Linux can back it with transparent hugepages; not zeroed.
+    let layout = std::alloc::Layout::from_size_align(alloc_size, 2 << 20).unwrap();
+    let ptr = unsafe { std::alloc::alloc(layout) };
+    assert!(!ptr.is_null());
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::madvise(ptr.cast(), alloc_size, libc::MADV_HUGEPAGE);
+    }
+    // NOTE: Vec frees this with T's alignment instead of 2MB; only OK for the system allocator.
+    Some(unsafe { Vec::from_raw_parts(ptr.cast(), len, alloc_size / std::mem::size_of::<T>()) })
 }

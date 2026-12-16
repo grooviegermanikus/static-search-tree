@@ -94,7 +94,6 @@ pub type PartitionedSTree15C = PartitionedSTree<15, 16, Compact>;
 pub type PartitionedSTree16L = PartitionedSTree<16, 16, L1>;
 pub type PartitionedSTree15L = PartitionedSTree<15, 16, L1>;
 pub type PartitionedSTree16O = PartitionedSTree<16, 16, Overlapping>;
-pub type PartitionedSTree15O = PartitionedSTree<15, 16, Overlapping>;
 pub type PartitionedSTree16M = PartitionedSTree<16, 16, Map>;
 
 impl<const B: usize, const N: usize, Tp: Marker> SearchIndex for PartitionedSTree<B, N, Tp> {
@@ -110,8 +109,12 @@ impl<const B: usize, const N: usize, Tp: Marker> SearchIndex for PartitionedSTre
 impl<const B: usize, const N: usize, Tp: Marker> PartitionedSTree<B, N, Tp> {
     fn get_part_size(vals: &[u32], b: usize) -> (usize, usize, usize, usize, Option<usize>) {
         assert!(vals.is_sorted());
-        assert!(*vals.last().unwrap() <= MAX);
-        assert!(vals.len() > 0);
+        // Queries are only in bounds if every query has a successor, so require the sentinel.
+        assert_eq!(
+            vals.last(),
+            Some(&MAX),
+            "input must end in the MAX sentinel"
+        );
 
         let bits = 1 + vals.last().unwrap().ilog2() as usize;
         let mut shift = bits.saturating_sub(b);
@@ -398,7 +401,8 @@ impl<const B: usize, const N: usize, Tp: Marker + NotCompact> PartitionedSTree<B
 
             // Number of nodes in level 1 is number of values in level 0 + 1.
             l1 = if Tp::OL {
-                assert_eq!(N, 16);
+                // Overlapping roots are a flat array of keys read in windows of 16.
+                assert!(B == 16 && N == 16, "overlapping parts need B = N = 16");
                 overlap.map_or(N + 1, |o| N - o)
             } else {
                 TreeBase::<B>::layer_size(max_bucket, 1, height).div_ceil(B)
@@ -499,6 +503,13 @@ impl<const B: usize, const N: usize, Tp: Marker + NotCompact> PartitionedSTree<B
         }
 
         eprintln!("Build base layer");
+        // If B<N, the spare slot of the previous node holds the next value.
+        let put = |tree: &mut Vec<BTreeNode<N>>, idx: usize, val: u32| {
+            tree[ol + idx / B].data[idx % B] = val;
+            if B < N && idx % B == 0 && idx > 0 {
+                tree[ol + idx / B - 1].data[B] = val;
+            }
+        };
         for &val in vals {
             if !Tp::MAP {
                 let part = (val >> shift) as usize;
@@ -507,21 +518,13 @@ impl<const B: usize, const N: usize, Tp: Marker + NotCompact> PartitionedSTree<B
                 while prev_part < part {
                     prev_part += 1;
                     while idx < prev_part * part_size {
-                        // eprintln!("write {val} to {idx}");
-                        tree[ol + idx / B].data[idx % B] = val;
+                        put(&mut tree, idx, val);
                         idx += 1;
                     }
                 }
             }
 
-            // eprintln!("write {val} to {idx}");
-            tree[ol + idx / B].data[idx % B] = val;
-            // If B<N and there is some buffer space in each node,
-            // put us also in the last element of the previous node.
-            // FIXME: DO WE NEED THIS? HERE AND ELSEWHERE.
-            if B < N && idx % B == 0 && idx > 0 {
-                tree[ol + idx / B - 1].data[B] = val;
-            }
+            put(&mut tree, idx, val);
             idx += 1;
         }
 
@@ -591,7 +594,7 @@ impl<const B: usize, const N: usize, Tp: Marker + NotCompact> PartitionedSTree<B
         if !Tp::MAP {
             prefix_map = vec![];
         } else {
-            if size_of_val(&tree) + parts * size_of::<u32>() > 4 * n * size_of::<u32>() {
+            if size_of_val(tree.as_slice()) + parts * size_of::<u32>() > 4 * n * size_of::<u32>() {
                 // Too much overhead.
                 return None;
             }
@@ -1077,5 +1080,116 @@ impl<const B: usize, const N: usize> PartitionedSTree<B, N, Map> {
         }
         assert!(out.len() > 0, "qs {}", qs.len());
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::s_tree::tests::{lower_bound, queries};
+    use crate::{SearchScheme, batched, full};
+
+    /// Sorted keys ending in the MAX sentinel: uniform, all-in-one-part, and two clusters.
+    fn datasets(n: usize) -> [Vec<u32>; 3] {
+        let m = n as u32 - 1;
+        let uniform = (0..m).map(|i| i * (MAX / n as u32));
+        let skewed = (0..m).map(|i| 10 * (i / 2) + 5);
+        let clustered = (0..m).map(|i| if i < m / 2 { 3 * i } else { (1 << 30) + 7 * i });
+        [uniform.collect(), skewed.collect(), clustered.collect()].map(|mut vals: Vec<u32>| {
+            vals.push(MAX);
+            vals
+        })
+    }
+
+    /// Every scheme must agree with a plain lower bound, for each dataset and prefix length.
+    fn check<I>(build: impl Fn(&[u32], usize) -> Option<I>, schemes: &[&dyn SearchScheme<I>]) {
+        // A part that exactly fills its single leaf, followed by an empty part.
+        let mut gap = vec![0; 15];
+        gap.extend([1 << 30; 15]);
+        gap.push(MAX);
+        let sets = [1, 17, 300, 5000]
+            .into_iter()
+            .flat_map(datasets)
+            .chain([gap]);
+        for (d, vals) in sets.enumerate() {
+            let qs = queries(&vals);
+            let want = lower_bound(&vals, &qs);
+            for b in [0, 4, 8, 12] {
+                let Some(index) = build(&vals, b) else {
+                    continue;
+                };
+                for scheme in schemes {
+                    let got = scheme.query(&index, &qs);
+                    assert!(got == want, "dataset={d} b={b} {}", scheme.name());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn simple_matches_lower_bound() {
+        type T = PartitionedSTree16;
+        check(
+            T::try_new,
+            &[
+                &batched(T::search::<128, false>),
+                &batched(T::search::<128, true>),
+            ],
+        );
+        type T15 = PartitionedSTree15;
+        check(T15::try_new, &[&batched(T15::search::<128, true>)]);
+    }
+
+    #[test]
+    fn compact_matches_lower_bound() {
+        type T = PartitionedSTree16C;
+        check(
+            T::try_new,
+            &[
+                &batched(T::search::<128, false>),
+                &batched(T::search::<128, true>),
+            ],
+        );
+        type T15 = PartitionedSTree15C;
+        check(T15::try_new, &[&batched(T15::search::<128, true>)]);
+    }
+
+    #[test]
+    fn l1_matches_lower_bound() {
+        type T = PartitionedSTree16L;
+        check(
+            T::try_new,
+            &[
+                &batched(T::search::<128, false>),
+                &batched(T::search::<128, true>),
+            ],
+        );
+        type T15 = PartitionedSTree15L;
+        check(T15::try_new, &[&batched(T15::search::<128, true>)]);
+    }
+
+    #[test]
+    fn overlapping_matches_lower_bound() {
+        type T = PartitionedSTree16O;
+        check(
+            T::try_new,
+            &[
+                &batched(T::search::<128, false>),
+                &batched(T::search::<128, true>),
+            ],
+        );
+    }
+
+    #[test]
+    fn map_matches_lower_bound() {
+        type T = PartitionedSTree16M;
+        check(
+            T::try_new,
+            &[
+                &batched(T::search::<128, false>),
+                &batched(T::search::<128, true>),
+                &full(T::search_interleave_128),
+            ],
+        );
     }
 }

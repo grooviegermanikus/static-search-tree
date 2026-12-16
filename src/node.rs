@@ -1,6 +1,5 @@
-use std::arch::x86_64::{_mm256_movemask_epi8, _mm256_packs_epi32};
 use std::mem::transmute;
-use std::simd::{LaneCount, SupportedLaneCount, prelude::*};
+use std::simd::prelude::*;
 
 pub(super) const MAX: u32 = i32::MAX as u32;
 
@@ -13,6 +12,21 @@ pub struct BTreeNode<const N: usize> {
 impl<const N: usize> Default for BTreeNode<N> {
     fn default() -> BTreeNode<N> {
         BTreeNode { data: [0; N] }
+    }
+}
+
+/// Twice the number of set lanes: AVX2 packs both masks into one with 2 bits per lane.
+#[inline(always)]
+fn count2(low: Mask<i32, 8>, high: Mask<i32, 8>) -> usize {
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    unsafe {
+        use std::arch::x86_64::{_mm256_movemask_epi8, _mm256_packs_epi32};
+        let merged = _mm256_packs_epi32(transmute(low), transmute(high));
+        _mm256_movemask_epi8(merged).count_ones() as usize
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+    {
+        2 * (low.to_bitmask().count_ones() + high.to_bitmask().count_ones()) as usize
     }
 }
 
@@ -57,30 +71,21 @@ impl<const N: usize> BTreeNode<N> {
         idx + mask.first_set().unwrap_or(8)
     }
 
-    pub fn find_ctz(&self, q: u32) -> usize
-    where
-        LaneCount<N>: SupportedLaneCount,
-    {
+    pub fn find_ctz(&self, q: u32) -> usize {
         let data: Simd<u32, N> = Simd::from_slice(&self.data[0..N]);
         let q = Simd::splat(q);
         let mask = q.simd_le(data);
         mask.first_set().unwrap_or(N)
     }
 
-    pub fn find_ctz_signed(&self, q: u32) -> usize
-    where
-        LaneCount<N>: SupportedLaneCount,
-    {
+    pub fn find_ctz_signed(&self, q: u32) -> usize {
         let data: Simd<i32, N> = Simd::from_slice(unsafe { transmute(&self.data[0..N]) });
         let q = Simd::splat(q as i32);
         let mask = q.simd_le(data);
         mask.first_set().unwrap_or(N)
     }
 
-    pub fn find_popcnt_portable(&self, q: u32) -> usize
-    where
-        LaneCount<N>: SupportedLaneCount,
-    {
+    pub fn find_popcnt_portable(&self, q: u32) -> usize {
         let data: Simd<i32, N> = Simd::from_slice(unsafe { transmute(&self.data[0..N]) });
         let q = Simd::splat(q as i32);
         let mask = q.simd_gt(data);
@@ -102,9 +107,7 @@ impl<const N: usize> BTreeNode<N> {
             let q_simd: Simd<i32, 8> = t(q_simd);
             let mask_low = q_simd.simd_gt(t(low));
             let mask_high = q_simd.simd_gt(t(high));
-            let merged = _mm256_packs_epi32(t(mask_low), t(mask_high));
-            let mask = _mm256_movemask_epi8(merged);
-            mask.count_ones() as usize / 2
+            count2(mask_low, mask_high) / 2
         }
     }
 
@@ -116,9 +119,7 @@ impl<const N: usize> BTreeNode<N> {
             let q_simd: Simd<i32, 8> = t(q_simd);
             let mask_low = q_simd.simd_gt(t(low));
             let mask_high = q_simd.simd_gt(t(high));
-            let merged = _mm256_packs_epi32(t(mask_low), t(mask_high));
-            let mask = _mm256_movemask_epi8(merged);
-            mask.count_ones() as usize / 2
+            count2(mask_low, mask_high) / 2
         }
     }
 
@@ -127,13 +128,11 @@ impl<const N: usize> BTreeNode<N> {
         let low: Simd<u32, 8> = Simd::from_slice(&self.data[0..N / 2]);
         let high: Simd<u32, 8> = Simd::from_slice(&self.data[N / 2..N]);
         unsafe {
+            use std::mem::transmute as t;
             let q_simd: Simd<i32, 8> = t(q_simd);
             let mask_low = q_simd.simd_gt(t(low));
             let mask_high = q_simd.simd_gt(t(high));
-            use std::mem::transmute as t;
-            let merged = _mm256_packs_epi32(t(mask_low), t(mask_high));
-            let mask = _mm256_movemask_epi8(merged);
-            mask.count_ones() as usize * 32
+            count2(mask_low, mask_high) * 32
         }
     }
 
@@ -144,13 +143,11 @@ impl<const N: usize> BTreeNode<N> {
         let low: Simd<u32, 8> = Simd::from_slice(&self.data[0..N / 2]);
         let high: Simd<u32, 8> = Simd::from_slice(&self.data[N / 2..N]);
         unsafe {
+            use std::mem::transmute as t;
             let q_simd: Simd<i32, 8> = t(q_simd);
             let mask_low = q_simd.simd_ge(t(low));
             let mask_high = q_simd.simd_ge(t(high));
-            use std::mem::transmute as t;
-            let merged = _mm256_packs_epi32(t(mask_low), t(mask_high));
-            let mask = _mm256_movemask_epi8(merged);
-            mask.count_ones() as usize / 2
+            count2(mask_low, mask_high) / 2
         }
     }
 
@@ -158,13 +155,11 @@ impl<const N: usize> BTreeNode<N> {
         let low: Simd<u32, 8> = Simd::from_slice(&self.data[0..N / 2]);
         let high: Simd<u32, 8> = Simd::from_slice(&self.data[N / 2..N]);
         unsafe {
+            use std::mem::transmute as t;
             let q_simd: Simd<i32, 8> = t(q_simd);
             let mask_low = q_simd.simd_ge(t(low));
             let mask_high = q_simd.simd_ge(t(high));
-            use std::mem::transmute as t;
-            let merged = _mm256_packs_epi32(t(mask_low), t(mask_high));
-            let mask = _mm256_movemask_epi8(merged);
-            mask.count_ones() as usize * 32
+            count2(mask_low, mask_high) * 32
         }
     }
 }

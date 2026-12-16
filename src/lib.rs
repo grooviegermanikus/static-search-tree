@@ -1,9 +1,4 @@
-#![feature(
-    iter_array_chunks,
-    portable_simd,
-    array_windows,
-    type_changing_struct_update
-)]
+#![feature(portable_simd)]
 
 pub mod binary_search;
 pub mod btree;
