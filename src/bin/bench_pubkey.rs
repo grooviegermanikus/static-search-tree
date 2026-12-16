@@ -2,6 +2,7 @@
 //! Prints `size_bytes,keys,workload,scheme,extra_bytes,ns_per_query` as CSV.
 
 use clap::Parser;
+use fst::{IntoStreamer, Streamer};
 use rand::Rng;
 use static_search_tree::prefix_index::{Key, PrefixIndex};
 use std::{collections::HashSet, hint::black_box, time::Instant};
@@ -49,6 +50,13 @@ fn main() {
         let buckets = (set.capacity() * 8 / 7).next_power_of_two();
         let set_bytes = buckets * (size_of::<Key>() + 1);
 
+        // Key -> rank, so a range query answers "first key >= q" like the other schemes.
+        let fst = fst::Map::from_iter(keys.iter().zip(0u64..)).unwrap();
+        let fst_rank = |q: &Key| {
+            let mut stream = fst.range().ge(q).into_stream();
+            stream.next().map_or(n, |(_, rank)| rank as usize)
+        };
+
         let hits: Vec<Key> = (0..queries).map(|_| keys[rng.gen_range(0..n)]).collect();
         let misses: Vec<Key> = (0..queries).map(|_| rng.r#gen()).collect();
 
@@ -60,6 +68,7 @@ fn main() {
                 qs.iter().map(|q| keys.partition_point(|key| key < q)).sum()
             });
             report("std binary search", 0, ns);
+            let expected: usize = qs.iter().map(|q| keys.partition_point(|key| key < q)).sum();
 
             let ns = time(args.runs, queries, || {
                 let chunks = qs.as_chunks::<1>().0;
@@ -81,6 +90,20 @@ fn main() {
                 qs.iter().filter(|q| set.contains(*q)).count()
             });
             report("std HashSet contains", set_bytes, ns);
+
+            // The fst holds the keys itself, so its extra space is its size minus the key array.
+            let fst_extra = fst
+                .as_fst()
+                .size()
+                .saturating_sub(size_of_val(keys.as_slice()));
+            assert_eq!(qs.iter().map(fst_rank).sum::<usize>(), expected);
+            let ns = time(args.runs, queries, || qs.iter().map(fst_rank).sum());
+            report("fst range (lower bound)", fst_extra, ns);
+
+            let ns = time(args.runs, queries, || {
+                qs.iter().filter(|q| fst.contains_key(q)).count()
+            });
+            report("fst contains", fst_extra, ns);
         }
     }
 }
